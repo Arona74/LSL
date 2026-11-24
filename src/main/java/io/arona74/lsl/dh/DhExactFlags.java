@@ -18,4 +18,14 @@ public final class DhExactFlags {
      * bits (DhLayerMesh), decoded in DH's mesh builder by the *DecodeMixin classes.
      */
     public static volatile boolean colorBits = false;
+
+    /**
+     * DH releases whose LodDataBuilder, ColumnBox, LodQuadBuilder, ColumnRenderSource, ... match,
+     * by coreapi.ModInfo.VERSION. Tellus's DH fork (3.3.4-tellus.N) has 3.3.4's classes with a
+     * wider render data layout (14-bit Y, 7/7/6 colour bits), which DhLayerMesh reads at runtime.
+     */
+    public static boolean supportedDhVersion(String version) {
+        return version.equals("3.3.2") || version.equals("3.3.3") || version.equals("3.3.4")
+            || version.startsWith("3.3.4-tellus.");
+    }
 }

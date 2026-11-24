@@ -23,8 +23,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Carries a section's eighth-unit flag to its mesh builder (vertex packing, LodVertexMixin) and to
- * the culling heights computed while the mesh is built (ColumnBoxMixin).
+ * Carries a section's eighth-unit flag and mesh base to its mesh builder (vertex packing,
+ * LodVertexMixin), to the culling heights computed while the mesh is built (ColumnBoxMixin) and to
+ * the height decoding (DhLayerMesh.meshYMin).
  *
  * <p>The thread flag is set at the start of every build, eighths or not, so one that ended in an
  * exception cannot leave a stale value for the next.
@@ -37,8 +38,11 @@ public abstract class ColumnBufferMixin {
     private static void lsl$begin(LodQuadBuilder builder, ColumnRenderSource source, IClientLevelWrapper level,
                                              ColumnRenderSource[] adjacent, boolean[] sameDetail, CallbackInfo ci) {
         boolean eighths = ((DhEighths) source).lsl$eighths();
+        int base = eighths ? ((DhEighths) source).lsl$base() : 0;
         ((DhEighths) builder).lsl$eighths(eighths);
+        ((DhEighths) builder).lsl$base(base);
         DhLayerMesh.BUILDING_EIGHTHS.set(eighths);
+        DhLayerMesh.beginMesh(base);
         TILE_CACHE.get().clear();
         DhStats.STARTS.get()[DhStats.SLOT_MESH] = System.nanoTime();
     }
@@ -106,6 +110,7 @@ public abstract class ColumnBufferMixin {
     private static void lsl$end(LodQuadBuilder builder, ColumnRenderSource source, IClientLevelWrapper level,
                                            ColumnRenderSource[] adjacent, boolean[] sameDetail, CallbackInfo ci) {
         DhLayerMesh.BUILDING_EIGHTHS.remove();
+        DhLayerMesh.beginMesh(0);
         DhStats.MESH.add(DhStats.STARTS.get()[DhStats.SLOT_MESH]);
     }
 }

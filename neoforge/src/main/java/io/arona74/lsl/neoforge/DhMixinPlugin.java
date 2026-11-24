@@ -21,9 +21,6 @@ import java.util.Set;
  */
 public final class DhMixinPlugin implements IMixinConfigPlugin {
 
-    /** DH releases whose LodDataBuilder, ColumnBox, LodQuadBuilder, ColumnRenderSource, ... match. */
-    private static final Set<String> SUPPORTED = Set.of("3.3.2", "3.3.3", "3.3.4");
-
     private boolean enabled;
 
     @Override
@@ -52,7 +49,7 @@ public final class DhMixinPlugin implements IMixinConfigPlugin {
                 .getClassNode("com.seibel.distanthorizons.coreapi.ModInfo");
             for (FieldNode field : info.fields) {
                 if (field.name.equals("VERSION") && field.value instanceof String version) {
-                    return SUPPORTED.contains(version);
+                    return DhExactFlags.supportedDhVersion(version);
                 }
             }
         } catch (Exception ignored) {

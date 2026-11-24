@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 
-/** The cave-culling height compared against eighth-unit faces, scaled to eighths as well. */
+/** The cave-culling height compared against eighth-unit faces, in the same (section-relative) eighths. */
 @Pseudo
 @Mixin(targets = "com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.ColumnBox", remap = false)
 public abstract class ColumnBoxMixin {
@@ -22,6 +22,6 @@ public abstract class ColumnBoxMixin {
         remap = false
     )
     private static int lsl$cullingHeight(int value) {
-        return DhLayerMesh.BUILDING_EIGHTHS.get() && value != Integer.MIN_VALUE ? value * 8 : value;
+        return DhLayerMesh.BUILDING_EIGHTHS.get() && value != Integer.MIN_VALUE ? DhLayerMesh.meshCullingHeight(value) : value;
     }
 }

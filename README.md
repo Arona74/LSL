@@ -54,10 +54,11 @@ support then stays off and gen's keeps working, so the two never hook DH twice.
 DH stores LOD columns in whole blocks and draws every layer as a full opaque block, so distant terrain
 stands a block too high wherever a layer lies.
 
-- **Exact heights** (`dh_exact_layers`, DH 3.3.2-3.3.4): mixins rewrite DH's render data in eighths
-  of a block, per 64x64 section. They also patch DH's terrain shader, and Iris's DH shader when a
-  shader pack is on. The eighths ride in colour bits by default (`dh_exact_layers_color_bits`), so
-  dimensions up to DH's 4096-block limit work; without colour bits the limit is 512 blocks.
+- **Exact heights** (`dh_exact_layers`, DH 3.3.2-3.3.4 and Tellus's DH fork 3.3.4-tellus): mixins
+  rewrite DH's render data in eighths of a block, per 64x64 section. They also patch DH's terrain
+  shader, and Iris's DH shader when a shader pack is on. The eighths ride in colour bits by default
+  (`dh_exact_layers_color_bits`), so dimensions up to DH's own height limit work (4096 blocks, 16384
+  with Tellus's fork); without colour bits the limit is 512 blocks (2048 with the fork).
   Shader packs that snap DH vertices to the block grid (Bliss does, on part of the position) are
   rewritten to keep the eighths. With `dh_layer_sides`, the top of the block under each layer
   takes the layer's colour, so a slope's small steps show a block's worth of layer on their sides

@@ -34,8 +34,9 @@ public final class IrisLayerShader {
     private static final Pattern GRID = Pattern.compile("\\b(floor|ceil|round|roundEven|trunc)\\s*\\(");
     private static final Pattern MATRIX = Pattern.compile("\\b\\w*(?:[Mm]atrix|[Pp]rojection|[Mm]odel[Vv]iew)\\w*\\b|\\btransform\\s*\\(");
     private static final Pattern VERTEX_POSITION_CALL = Pattern.compile("\\bgetVertexPosition\\s*\\(");
+    /** Iris's DH vertex input is DH's own GL layout: uvec4 vPosition, the meta short in .a. */
     private static final String DECODED =
-        "vec3(float(vPosition.x), (float(vPosition.y & 4095u) + float((vPosition.y >> 13u) & 7u) * 0.125), float(vPosition.z))";
+        "vec3(float(vPosition.x), " + DhLayerMesh.decodeY("vPosition", "vPosition.a") + ", float(vPosition.z))";
 
     public static String patch(String source) {
         if (source.contains(MARKER)) return source;
@@ -147,7 +148,7 @@ public final class IrisLayerShader {
             }
             functions.append(vector).append(' ').append(helperName(operation, vector, yIndex))
                 .append('(').append(vector).append(" value) {\n")
-                .append(" float fraction=float((vPosition.y >> 13u) & 7u) * 0.125;\n ")
+                .append(" float fraction=").append(DhLayerMesh.decodeFraction("vPosition", "vPosition.a")).append(";\n ")
                 .append(vector).append(" offset=").append(offset).append(";\n")
                 .append(" return ").append(operation).append("(value-offset)+offset;\n}\n");
         }

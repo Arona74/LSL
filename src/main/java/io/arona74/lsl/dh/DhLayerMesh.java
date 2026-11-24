@@ -52,7 +52,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Exact layer heights in Distant Horizons LODs.
  *
  * <p>DH builds its meshes from render data whose heights are whole blocks: a 12-bit min and max Y
- * per segment, and a 16-bit vertex Y. A section that holds partial layers is switched to eighths
+ * per segment (14-bit in Tellus's DH fork, whose layout is read at runtime), and a 16-bit vertex Y. A section that holds partial layers is switched to eighths
  * of a block instead:
  * <ul>
  *   <li>{@link #refine} rewrites each of its 64x64 render columns in eighth units. Every visible
@@ -63,19 +63,20 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *       is flagged ({@link DhEighths}).</li>
  *   <li>Building that section's mesh (ColumnBufferMixin) multiplies the culling height by 8
  *       (ColumnBoxMixin) and packs each vertex Y as whole block + 3 bits of eighths
- *       ({@link #packVertexY}, LodVertexMixin).</li>
+ *       ({@link #packVertexY}, LodVertexMixin). Dimensions taller than 4095 blocks build each
+ *       section's mesh relative to a base Y ({@link #meshBase}): DH keeps mesh heights in shorts.</li>
  *   <li>DH's terrain vertex shader, and Iris's when shaders are on, decode the packed Y
  *       ({@link #patchShader}, IrisLayerShader).</li>
  * </ul>
  * Where the eighths are kept in the render data depends on dh_exact_layers_color_bits:
  * <ul>
  *   <li>Off: in DH's 12-bit min and max Y themselves, in eighth units. 12 bits of eighths is 512
- *       blocks, so dimensions taller than that keep DH's own geometry.</li>
+ *       blocks (2048 in Tellus's fork), so dimensions taller than that keep DH's own geometry.</li>
  *   <li>On: the Y fields stay whole blocks, as DH writes them, and the eighths of min and max Y
  *       (3 bits each) take the two lowest bits of each colour channel, a colour shift of at most
  *       3/255. ColumnBoxDecodeMixin and ColumnBufferDecodeMixin read {@code whole * 8 + eighths}
  *       at each height read of DH's mesh builder ({@link #meshYMin}), so the mesh code sees the
- *       same eighth units as above, up to DH's own 4096-block limit. Only those call sites: a hook
+ *       same eighth units as above, up to DH's own limit (4096 blocks, 16384 in Tellus's fork). Only those call sites: a hook
  *       on DH's global getters slowed every DH thread (mesh builds 7.6 -> 21.6 ms). The same trick
  *       the Tellus fork of DH uses to widen its Y fields, without changing DH's layout.</li>
  * </ul>
@@ -87,22 +88,128 @@ public final class DhLayerMesh {
     public static final ThreadLocal<Boolean> BUILDING_EIGHTHS = ThreadLocal.withInitial(() -> false);
 
     private static final int WIDTH = 64;
-    /** Highest eighth-unit Y: 12 bits of eighths, or 12 bits of whole blocks + 3 bits of eighths. */
-    private static final int MAX_EIGHTH_Y = 4095;
-    private static final int MAX_COLOR_BITS_Y = 4095 * 8 + 7;
+
+    // ========== DH's render data layout, read at runtime ==========
+    // Upstream DH: 12-bit min and max Y at bits 8 and 20, 8-bit blue, green, red at 32, 40, 48.
+    // Tellus's DH fork: 14-bit Y at 8 and 22, 6/7/7-bit blue, green, red at 36, 42, 49. The
+    // compile jar's constants would be inlined into this class, so the fields are read reflectively.
+
+    private static final int MIN_Y_SHIFT = intField("MIN_Y_SHIFT");
+    private static final int MAX_Y_SHIFT = intField("MAX_Y_SHIFT");
+    private static final long Y_MASK = longField("MAX_Y_MASK");
+    private static final long Y_FIELDS = Y_MASK << MIN_Y_SHIFT | Y_MASK << MAX_Y_SHIFT;
+    private static final int BLUE_SHIFT = intField("BLUE_SHIFT");
+    private static final int GREEN_SHIFT = intField("GREEN_SHIFT");
+    private static final int RED_SHIFT = intField("RED_SHIFT");
+
+    /** Highest value of a render data Y field: 4095 upstream, 16383 in Tellus's fork. */
+    private static final int MAX_FIELD_Y = (int) Y_MASK;
+    /** Highest eighth-unit Y: eighths in the Y fields, or whole blocks in them + 3 bits of eighths. */
+    private static final int MAX_EIGHTH_Y = MAX_FIELD_Y;
+    private static final int MAX_COLOR_BITS_Y = MAX_FIELD_Y * 8 + 7;
+    /** Vertex Y: 14 bits of whole blocks + 3 bits of eighths (packVertexY). */
+    private static final int MAX_VERTEX_Y = 16383 * 8 + 7;
+    /**
+     * Whole blocks DH's mesh builder can hold in eighths: it keeps heights in Java shorts, and
+     * 32767 eighths is 4095 blocks. Taller dimensions build each section's mesh relative to a base
+     * (see {@link #meshBase}).
+     */
+    private static final int MESH_SPAN = 4095;
+
+    private static int intField(String name) {
+        try {
+            return RenderDataPointUtil.class.getField(name).getInt(null);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Unknown DH render data layout (" + name + ")", e);
+        }
+    }
+
+    private static long longField(String name) {
+        try {
+            return RenderDataPointUtil.class.getField(name).getLong(null);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Unknown DH render data layout (" + name + ")", e);
+        }
+    }
+
     private static final Set<String> WARNED_DIMENSIONS = ConcurrentHashMap.newKeySet();
     private static final AtomicBoolean ANNOUNCED = new AtomicBoolean();
 
     public static boolean supportedHeight(int minY, int maxY) {
-        return maxY > minY && maxY - minY <= (DhExactFlags.colorBits ? 4095 : 511);
+        int limit = DhExactFlags.colorBits ? Math.min(MAX_FIELD_Y, MAX_VERTEX_Y >> 3) : MAX_EIGHTH_Y >> 3;
+        return maxY > minY && maxY - minY <= limit;
     }
 
-    /** Eighth-unit Y -> whole block in the low 12 bits, eighths in bits 13-15. */
+    /**
+     * Eighth-unit Y -> vertex Y: whole block in bits 0-13, the two low bits of the eighths in bits
+     * 14-15. The third bit goes in the vertex meta short ({@link #vertexMetaBits}). A plain DH
+     * vertex Y (whole blocks, below 16384) reads the same through this decoding.
+     */
     public static short packVertexY(int eighthY) {
-        if (eighthY < 0 || eighthY > MAX_COLOR_BITS_Y) {
-            throw new IllegalArgumentException("DH eighth Y outside 12-bit render bounds: " + eighthY);
+        if (eighthY < 0 || eighthY > MAX_VERTEX_Y) {
+            throw new IllegalArgumentException("DH eighth Y outside 14-bit vertex bounds: " + eighthY);
         }
-        return (short) (eighthY >>> 3 | (eighthY & 7) << 13);
+        return (short) (eighthY >>> 3 | (eighthY & 3) << 14);
+    }
+
+    /**
+     * The high bit of the eighths, as bit 14 of DH's vertex meta short. The meta holds light (bits
+     * 0-7) and the micro offset (bits 8-13); DH's shaders and Iris's read nothing above.
+     */
+    public static short vertexMetaBits(int eighthY) {
+        return (short) ((eighthY & 4) << 12);
+    }
+
+    /** GLSL: vertex Y in blocks, from the packed Y and the meta that carries the third bit. */
+    static String decodeY(String position, String meta) {
+        return "(float(" + position + ".y & 16383u) + " + decodeFraction(position, meta) + ")";
+    }
+
+    /** GLSL: the eighths part of {@link #decodeY}, in blocks. */
+    static String decodeFraction(String position, String meta) {
+        return "float((" + position + ".y >> 14u) | ((" + meta + " >> 12u) & 4u)) * 0.125";
+    }
+
+    // ========== Mesh base (dimensions taller than MESH_SPAN) ==========
+
+    /** Whether any section has a non-zero mesh base: the decoding only then looks it up. */
+    private static volatile boolean basesUsed;
+    private static final ThreadLocal<int[]> MESH_BASE = ThreadLocal.withInitial(() -> new int[1]);
+
+    /**
+     * The whole-block Y a section's mesh is built relative to, so its eighths fit DH's shorts:
+     * 0 when the dimension fits, else {@link #MESH_SPAN} blocks under the section's top.
+     * Neighbouring data outside that span is clamped while this section builds, which only shows
+     * where terrain drops more than 4095 blocks between neighbouring LOD columns.
+     */
+    private static int meshBase(IClientLevelWrapper level, ColumnRenderSource source) {
+        if (level.getMaxHeight() - level.getMinHeight() <= MESH_SPAN) return 0;
+        long[] data = source.renderDataContainer.elements();
+        int stride = source.maxVerticalSliceCount;
+        int top = 0;
+        for (int column = 0; column < WIDTH * WIDTH; column++) {
+            long value = data[column * stride];
+            if (RenderDataPointUtil.doesDataPointExist(value)) top = Math.max(top, RenderDataPointUtil.getYMax(value) + 1);
+        }
+        int base = Math.max(0, top - MESH_SPAN);
+        if (base > 0) basesUsed = true;
+        return base;
+    }
+
+    /** Called as a section's mesh build starts (ColumnBufferMixin), and with 0 as it ends. */
+    public static void beginMesh(int base) {
+        if (basesUsed) MESH_BASE.get()[0] = base;
+    }
+
+    private static int toMesh(int eighths) {
+        if (!basesUsed) return eighths;
+        int local = eighths - MESH_BASE.get()[0] * 8;
+        return local < 0 ? 0 : Math.min(local, Short.MAX_VALUE);
+    }
+
+    /** DH's cave-culling height (whole blocks) in the mesh's eighths. */
+    public static int meshCullingHeight(int y) {
+        return basesUsed ? (y - MESH_BASE.get()[0]) * 8 : y * 8;
     }
 
     /** Render data point with its min and max Y replaced (both in eighth units). */
@@ -111,12 +218,12 @@ public final class DhLayerMesh {
         if (min < 0 || max > (colorBits ? MAX_COLOR_BITS_Y : MAX_EIGHTH_Y) || max < min) {
             throw new IllegalArgumentException("Invalid DH eighth bounds " + min + ".." + max);
         }
-        long cleared = data & ~(RenderDataPointUtil.MIN_Y_SHIFTED_MASK | RenderDataPointUtil.MAX_Y_SHIFTED_MASK);
+        long cleared = data & ~Y_FIELDS;
         if (!colorBits) {
-            return cleared | (long) min << RenderDataPointUtil.MIN_Y_SHIFT | (long) max << RenderDataPointUtil.MAX_Y_SHIFT;
+            return cleared | (long) min << MIN_Y_SHIFT | (long) max << MAX_Y_SHIFT;
         }
-        return withFractions(cleared | (long) (min >>> 3) << RenderDataPointUtil.MIN_Y_SHIFT
-            | (long) (max >>> 3) << RenderDataPointUtil.MAX_Y_SHIFT, min & 7, max & 7);
+        return withFractions(cleared | (long) (min >>> 3) << MIN_Y_SHIFT
+            | (long) (max >>> 3) << MAX_Y_SHIFT, min & 7, max & 7);
     }
 
     /** A whole-block data point in eighth units: rescaled, or with zero eighths in its colour bits. */
@@ -144,24 +251,27 @@ public final class DhLayerMesh {
     // ========== Colour-bit encoding (dh_exact_layers_color_bits) ==========
 
     /**
-     * The two lowest bits of blue, green and red (bits 32-33, 40-41, 48-49): min Y eighths in
-     * blue 0-1 + green 0, max Y eighths in green 1 + red 0-1.
+     * The two lowest bits of blue, green and red (upstream bits 32-33, 40-41, 48-49): min Y eighths
+     * in blue 0-1 + green 0, max Y eighths in green 1 + red 0-1.
      */
-    private static final long FRACTION_BITS = 0b11L << 32 | 0b11L << 40 | 0b11L << 48;
+    private static final long FRACTION_BITS = 0b11L << BLUE_SHIFT | 0b11L << GREEN_SHIFT | 0b11L << RED_SHIFT;
 
     private static long withFractions(long data, int min, int max) {
         return (data & ~FRACTION_BITS)
-            | (long) (min & 3) << 32 | (long) (min >>> 2 & 1) << 40
-            | (long) (max & 1) << 41 | (long) (max >>> 1 & 3) << 48;
+            | (long) (min & 3) << BLUE_SHIFT | (long) (min >>> 2 & 1) << GREEN_SHIFT
+            | (long) (max & 1) << GREEN_SHIFT + 1 | (long) (max >>> 1 & 3) << RED_SHIFT;
     }
 
-    /** DH's height getters as the mesh builder reads them in colour-bit mode: eighth units. */
+    /**
+     * DH's height getters as the mesh builder reads them in colour-bit mode: eighth units,
+     * relative to the section's mesh base.
+     */
     public static short meshYMin(long data) {
-        return (short) (RenderDataPointUtil.getYMin(data) << 3 | minFraction(data));
+        return (short) toMesh(RenderDataPointUtil.getYMin(data) << 3 | minFraction(data));
     }
 
     public static short meshYMax(long data) {
-        return (short) (RenderDataPointUtil.getYMax(data) << 3 | maxFraction(data));
+        return (short) toMesh(RenderDataPointUtil.getYMax(data) << 3 | maxFraction(data));
     }
 
     public static boolean meshZeroHeight(long data) {
@@ -169,11 +279,11 @@ public final class DhLayerMesh {
     }
 
     public static int minFraction(long data) {
-        return (int) (data >>> 32 & 3) | (int) (data >>> 40 & 1) << 2;
+        return (int) (data >>> BLUE_SHIFT & 3) | (int) (data >>> GREEN_SHIFT & 1) << 2;
     }
 
     public static int maxFraction(long data) {
-        return (int) (data >>> 41 & 1) | (int) (data >>> 48 & 3) << 1;
+        return (int) (data >>> GREEN_SHIFT + 1 & 1) | (int) (data >>> RED_SHIFT & 3) << 1;
     }
 
     // ========== Refining a section ==========
@@ -183,8 +293,8 @@ public final class DhLayerMesh {
         if (!supportedHeight(level.getMinHeight(), level.getMaxHeight())) {
             if (WARNED_DIMENSIONS.add(level.getDhIdentifier())) {
                 Lsl.LOGGER.warn("[LSL/DH] {} is taller than {} blocks: exact layer heights unavailable there{}",
-                    level.getDhIdentifier(), DhExactFlags.colorBits ? 4096 : 512,
-                    DhExactFlags.colorBits ? "" : " (dh_exact_layers_color_bits lifts this to 4096)");
+                    level.getDhIdentifier(), DhExactFlags.colorBits ? MAX_FIELD_Y + 1 : (MAX_EIGHTH_Y >> 3) + 1,
+                    DhExactFlags.colorBits ? "" : " (dh_exact_layers_color_bits lifts this to " + (MAX_FIELD_Y + 1) + ")");
             }
             return source;
         }
@@ -256,6 +366,7 @@ public final class DhLayerMesh {
             }
         }
 
+        ((DhEighths) source).lsl$base(DhExactFlags.colorBits ? meshBase(level, source) : 0);
         ((DhEighths) source).lsl$eighths(true);
         DhStats.SLOTS_BEFORE.add(slotsBefore);
         DhStats.SLOTS_AFTER.add(source.maxVerticalSliceCount);
@@ -497,8 +608,9 @@ public final class DhLayerMesh {
             .replace("vPos = vPosition;", path.endsWith(".vsh")
                 ? "vPos = lslPosition;"
                 : "vPos = vec4(lslPosition, float(vPosition.a));");
+        String meta = path.endsWith(".vsh") ? "meta" : "vPosition.a";
         String decode = "\n    vec3 lslPosition = vec3(float(vPosition.x), "
-            + "float(vPosition.y & 4095u) + float((vPosition.y >> 13u) & 7u) * 0.125, float(vPosition.z));\n";
+            + decodeY("vPosition", meta) + ", float(vPosition.z));\n";
         int main = result.indexOf("void main()");
         int brace = main < 0 ? -1 : result.indexOf('{', main);
         if (brace < 0) throw new IllegalStateException("Unsupported DH terrain shader: " + path);
