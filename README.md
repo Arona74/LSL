@@ -39,9 +39,11 @@ Each part stays idle when its LOD mod is absent. Runs on both sides: DH also bui
 
 `LayerInfo` answers every "is this a layer, how tall, what does it stand for" question:
 
-- **With AronaLayers-gen installed:** gen's `io.arona74.aronalayersgen.api.LayersApi`, reached by
-  reflection so neither mod needs the other's jar to build. Gen knows its configured mappings, which
-  full block a layer stands for even when the names differ, VanillaLayer+ 3D layers, and wall pieces.
+- **With AronaLayers installed:** its `io.arona74.aronalayers.api.LayersApi` (AronaLayers includes
+  the generator since 1.0.0-alpha.2; the standalone AronaLayers-gen's
+  `io.arona74.aronalayersgen.api.LayersApi` is still used when that is what is installed), reached by
+  reflection so neither mod needs the other's jar to build. It knows its configured mappings, which
+  full block a layer stands for even when the names differ, 3D layers, and wall pieces.
 - **Without gen:** shape detection (`LayerShapes`). A floor layer has a `layers`/`layer` property,
   isn't a plant, and its outline fills the footprint from y=0. Its full block is found by name
   (`x_layer` / `x_slab` -> `x`), otherwise it's the same layer at 8 layers.
@@ -292,8 +294,9 @@ those options are read at bake time. "Restart" options decide which mixins or sh
 | `voxy_shadow_projection` (advanced) | `AUTO` (AUTO, PLAIN, BLISS) | live |
 | `voxy_shadow_fade` (advanced) | `0.1` (0 to 0.5) | live |
 
-On the first start, the `dh_*` values are copied from AronaLayers-gen's
-`config/aronalayersgen/layer_config.json` when it exists. Adding an option means one `add(...)` in
+On the first start, the `dh_*` values are copied from the first of these that exists:
+`config/aronalayers/config.json` (AronaLayers keeps them there when it carries the old file over),
+`config/aronalayers/layer_config.json`, `config/aronalayersgen/layer_config.json`. Adding an option means one `add(...)` in
 `LslConfig` plus two lang keys (`config.lsl.option.<key>` and `.desc`). An optional preview image
 goes in `assets/lsl/textures/gui/config/<key>.png` (none ship yet).
 

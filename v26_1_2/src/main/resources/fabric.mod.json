@@ -23,6 +23,7 @@
     "modmenu": "*",
     "distanthorizons": "*",
     "voxy": ">=${voxy_version}",
+    "aronalayers": "*",
     "aronalayersgen": "*"
   }
 }

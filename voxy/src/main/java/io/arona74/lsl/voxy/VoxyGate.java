@@ -71,6 +71,8 @@ public final class VoxyGate {
     }
 
     public static boolean groundPlants() {
-        return LslConfig.groundPlants(Platform.isLoaded("aronalayersgen"));
+        // Plant grounding comes with the generator: the standalone AronaLayers-gen, or AronaLayers
+        // from 1.0.0-alpha.2 (which has its LayersApi; the blocks-only AronaLayers before it had not).
+        return LslConfig.groundPlants(Platform.isLoaded("aronalayersgen") || io.arona74.lsl.LayerInfo.fromGen());
     }
 }

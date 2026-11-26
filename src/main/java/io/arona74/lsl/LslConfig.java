@@ -217,7 +217,7 @@ public final class LslConfig {
         return configDir;
     }
 
-    /** Resolves {@code voxy_ground_plants} against whether AronaLayers-gen is present. */
+    /** Resolves {@code voxy_ground_plants} against whether AronaLayers (or the older AronaLayers-gen) is present. */
     public static boolean groundPlants(boolean aronaLayersGenLoaded) {
         return switch (voxyGroundPlants == null ? GroundPlants.AUTO : voxyGroundPlants) {
             case ON -> true;
@@ -275,10 +275,24 @@ public final class LslConfig {
         if (rewrite) write(extra);
     }
 
-    /** First start: the dh_* values AronaLayers-gen's layer_config.json held, when there is one. */
+    /**
+     * First start: the dh_* values AronaLayers-gen's layer_config.json held, when there is one.
+     * AronaLayers (which includes the generator since 1.0.0-alpha.2) keeps those keys in its
+     * config.json when it carries layer_config.json over, so the first file found of: AronaLayers'
+     * config.json, a layer_config.json it has not carried over yet, the standalone gen's file.
+     */
     private static void importFromGen() {
-        Path gen = configDir.resolve("aronalayersgen").resolve("layer_config.json");
-        if (!Files.exists(gen)) return;
+        Path gen = null;
+        for (Path candidate : new Path[]{
+                configDir.resolve("aronalayers").resolve("config.json"),
+                configDir.resolve("aronalayers").resolve("layer_config.json"),
+                configDir.resolve("aronalayersgen").resolve("layer_config.json")}) {
+            if (Files.exists(candidate)) {
+                gen = candidate;
+                break;
+            }
+        }
+        if (gen == null) return;
         try (Reader reader = Files.newBufferedReader(gen, StandardCharsets.UTF_8)) {
             JsonObject json = GSON.fromJson(reader, JsonObject.class);
             if (json == null) return;
@@ -288,7 +302,7 @@ public final class LslConfig {
                     taken.add(option.key);
                 }
             }
-            if (!taken.isEmpty()) Lsl.LOGGER.info("[LSL] Took {} from AronaLayers-gen's layer_config.json", taken);
+            if (!taken.isEmpty()) Lsl.LOGGER.info("[LSL] Took {} from {}", taken, gen);
         } catch (IOException | RuntimeException e) {
             Lsl.LOGGER.warn("[LSL] Could not read {}: {}", gen, e.getMessage());
         }
