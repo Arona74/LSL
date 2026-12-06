@@ -1,0 +1,20 @@
+// Distant Horizons 3.4 exact layer heights (dh34/), for the Minecraft modules DH 3.4 ships for.
+// Applied after lsl-module.gradle. Its own source set, compiled against DH 3.4.0 instead of the
+// 3.3.3 classes the shared code builds with (the two share class names). It sees the main
+// classes; main never refers to it (its mixins are found through lsl.dh34.mixins.json, which the
+// module's fabric.mod.json lists). DH's core is the same source for every Minecraft version, so
+// one compile jar serves them all.
+def dh33CompileJar = 'distanthorizons-3.3.3-compile.jar'
+sourceSets {
+    dh34 {
+        java.srcDirs = [rootProject.file('dh34/src/main/java')]
+        resources.srcDirs = [rootProject.file('dh34/src/main/resources')]
+        compileClasspath += sourceSets.main.output
+        compileClasspath += sourceSets.main.compileClasspath.filter { it.name != dh33CompileJar }
+        compileClasspath += files(rootProject.file('libs/distanthorizons-3.4.0-compile.jar'))
+    }
+}
+
+jar {
+    from sourceSets.dh34.output
+}

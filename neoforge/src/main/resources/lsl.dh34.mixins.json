@@ -1,0 +1,23 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "io.arona74.lsl.mixin.dh34",
+  "compatibilityLevel": "JAVA_17",
+  "plugin": "io.arona74.lsl.neoforge.DhMixinPlugin",
+  "mixins": [
+    "RenderTransformMixin34",
+    "RenderSourceMixin34",
+    "ColumnBufferMixin34",
+    "ColumnBoxMixin34",
+    "LodVertexMixin34",
+    "ColumnBoxDecodeMixin34",
+    "ColumnBufferDecodeMixin34"
+  ],
+  "client": [
+    "DhShaderMixin34",
+    "IrisDhShaderMixin34"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

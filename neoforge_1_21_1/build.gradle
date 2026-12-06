@@ -112,8 +112,24 @@ processResources {
     }
 }
 
+// Distant Horizons 3.4 exact layer heights (dh34/, see gradle/dh34.gradle for the Fabric side):
+// compiled against DH 3.4.0 instead of 3.3.3. Its mixin config is NeoForge's own
+// (neoforge/src/main/resources/lsl.dh34.mixins.json, with the NeoForge plugin), so the Fabric one
+// in dh34/src/main/resources is left out.
+def dh33CompileJar = 'distanthorizons-3.3.3-compile.jar'
+sourceSets {
+    dh34 {
+        java.srcDirs = [rootProject.file('dh34/src/main/java')]
+        resources.srcDirs = []
+        compileClasspath += sourceSets.main.output
+        compileClasspath += sourceSets.main.compileClasspath.filter { it.name != dh33CompileJar }
+        compileClasspath += files(rootProject.file('libs/distanthorizons-3.4.0-compile.jar'))
+    }
+}
+
 jar {
     from(rootProject.file('THIRD_PARTY_NOTICES.md'))
+    from sourceSets.dh34.output
 }
 
 tasks.withType(JavaCompile).configureEach {

@@ -28,4 +28,15 @@ public final class DhExactFlags {
         return version.equals("3.3.2") || version.equals("3.3.3") || version.equals("3.3.4")
             || version.startsWith("3.3.4-tellus.");
     }
+
+    /**
+     * DH releases the 3.4 mixins (package mixin.dh34, shipped by the Minecraft modules that
+     * compile them) were checked against. 3.4 rewrote the mesh builder around block models.
+     */
+    public static boolean supportedDh34Version(String version) {
+        return version.equals("3.4.0");
+    }
+
+    /** The 3.4 mixins are the ones applied (set by DhMixinPlugin). */
+    public static volatile boolean dh34 = false;
 }

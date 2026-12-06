@@ -26,13 +26,26 @@ public final class DhMixinPlugin implements IMixinConfigPlugin {
 
     private boolean enabled;
 
+    /**
+     * Two configs use this plugin, each with its own instance: lsl.dh.mixins.json (DH 3.3.x,
+     * package mixin.dh) and lsl.dh34.mixins.json (DH 3.4, package mixin.dh34, only in the
+     * Minecraft modules that compile it). At most one matches the installed DH.
+     */
     @Override
     public void onLoad(String mixinPackage) {
         io.arona74.lsl.fabric.LslFabricConfig.load();
+        boolean dh34Config = mixinPackage.endsWith(".dh34");
+        String version = dhVersion();
+        boolean versionMatches = version != null
+            && (dh34Config ? DhExactFlags.supportedDh34Version(version) : DhExactFlags.supportedDhVersion(version));
         enabled = FabricLoader.getInstance().isModLoaded("distanthorizons") && !GenDh.present()
-            && LslConfig.dhExactLayers && supportedVersion();
-        DhExactFlags.active = enabled;
-        DhExactFlags.colorBits = enabled && LslConfig.dhExactLayersColorBits;
+            && LslConfig.dhExactLayers && versionMatches;
+        if (!enabled) return;
+        DhExactFlags.active = true;
+        DhExactFlags.dh34 = dh34Config;
+        // 3.4's block models read render data heights outside the mesh call sites LSL decodes, so
+        // only the colour-bit encoding (heights left whole in DH's fields) is supported there.
+        DhExactFlags.colorBits = LslConfig.dhExactLayersColorBits || dh34Config;
     }
 
     @Override
@@ -48,19 +61,20 @@ public final class DhMixinPlugin implements IMixinConfigPlugin {
         }
     }
 
-    private static boolean supportedVersion() {
+    /** DH's coreapi.ModInfo.VERSION, read from the class bytes, or null. */
+    private static String dhVersion() {
         try {
             ClassNode info = MixinService.getService().getBytecodeProvider()
                 .getClassNode("com.seibel.distanthorizons.coreapi.ModInfo");
             for (FieldNode field : info.fields) {
                 if (field.name.equals("VERSION") && field.value instanceof String version) {
-                    return DhExactFlags.supportedDhVersion(version);
+                    return version;
                 }
             }
         } catch (Exception ignored) {
             // No DH, or a layout we do not know: leave DH alone.
         }
-        return false;
+        return null;
     }
 
     @Override public String getRefMapperConfig() { return null; }

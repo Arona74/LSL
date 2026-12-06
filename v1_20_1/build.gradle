@@ -8,6 +8,7 @@ plugins {
 ext.fabricOverridden = ['io/arona74/lsl/client/config/LslConfigScreen.java']
 
 apply from: rootProject.file('gradle/lsl-module.gradle')
+apply from: rootProject.file('gradle/dh34.gradle')
 
 dependencies {
     minecraft "com.mojang:minecraft:${minecraft_version}"

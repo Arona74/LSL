@@ -87,7 +87,7 @@ public final class DhLayerMesh {
     /** True while the mesh of an eighth-unit section is being built on this thread. */
     public static final ThreadLocal<Boolean> BUILDING_EIGHTHS = ThreadLocal.withInitial(() -> false);
 
-    private static final int WIDTH = 64;
+    public static final int WIDTH = 64;
 
     // ========== DH's render data layout, read at runtime ==========
     // Upstream DH: 12-bit min and max Y at bits 8 and 20, 8-bit blue, green, red at 32, 40, 48.
@@ -161,7 +161,7 @@ public final class DhLayerMesh {
     }
 
     /** GLSL: vertex Y in blocks, from the packed Y and the meta that carries the third bit. */
-    static String decodeY(String position, String meta) {
+    public static String decodeY(String position, String meta) {
         return "(float(" + position + ".y & 16383u) + " + decodeFraction(position, meta) + ")";
     }
 
@@ -182,7 +182,7 @@ public final class DhLayerMesh {
      * Neighbouring data outside that span is clamped while this section builds, which only shows
      * where terrain drops more than 4095 blocks between neighbouring LOD columns.
      */
-    private static int meshBase(IClientLevelWrapper level, ColumnRenderSource source) {
+    public static int meshBase(IClientLevelWrapper level, ColumnRenderSource source) {
         if (level.getMaxHeight() - level.getMinHeight() <= MESH_SPAN) return 0;
         long[] data = source.renderDataContainer.elements();
         int stride = source.maxVerticalSliceCount;
@@ -213,7 +213,7 @@ public final class DhLayerMesh {
     }
 
     /** Render data point with its min and max Y replaced (both in eighth units). */
-    static long withBounds(long data, int min, int max) {
+    public static long withBounds(long data, int min, int max) {
         boolean colorBits = DhExactFlags.colorBits;
         if (min < 0 || max > (colorBits ? MAX_COLOR_BITS_Y : MAX_EIGHTH_Y) || max < min) {
             throw new IllegalArgumentException("Invalid DH eighth bounds " + min + ".." + max);
@@ -227,24 +227,24 @@ public final class DhLayerMesh {
     }
 
     /** A whole-block data point in eighth units: rescaled, or with zero eighths in its colour bits. */
-    private static long scaled(long data) {
+    public static long scaled(long data) {
         if (data == 0L) return 0L;
         if (DhExactFlags.colorBits) return data & ~FRACTION_BITS;
         return withBounds(data, RenderDataPointUtil.getYMin(data) * 8, RenderDataPointUtil.getYMax(data) * 8);
     }
 
     /** Min and max Y in eighths of a point this class wrote (outside mesh builds, where DH's getters are not decoded). */
-    private static int yMin8(long data) {
+    public static int yMin8(long data) {
         int y = RenderDataPointUtil.getYMin(data);
         return DhExactFlags.colorBits ? y << 3 | minFraction(data) : y;
     }
 
-    private static int yMax8(long data) {
+    public static int yMax8(long data) {
         int y = RenderDataPointUtil.getYMax(data);
         return DhExactFlags.colorBits ? y << 3 | maxFraction(data) : y;
     }
 
-    private static long point(int min, int max, int color, int sky, int light, byte material) {
+    public static long point(int min, int max, int color, int sky, int light, byte material) {
         return withBounds(RenderDataPointUtil.createDataPoint(1, 0, color, sky, light, material), min, max);
     }
 
@@ -288,16 +288,28 @@ public final class DhLayerMesh {
 
     // ========== Refining a section ==========
 
+    /** Whether this dimension fits the eighth encoding; warns once per dimension when it does not. */
+    public static boolean heightSupported(IClientLevelWrapper level) {
+        if (supportedHeight(level.getMinHeight(), level.getMaxHeight())) return true;
+        if (WARNED_DIMENSIONS.add(level.getDhIdentifier())) {
+            Lsl.LOGGER.warn("[LSL/DH] {} is taller than {} blocks: exact layer heights unavailable there{}",
+                level.getDhIdentifier(), DhExactFlags.colorBits ? MAX_FIELD_Y + 1 : (MAX_EIGHTH_Y >> 3) + 1,
+                DhExactFlags.colorBits ? "" : " (dh_exact_layers_color_bits lifts this to " + (MAX_FIELD_Y + 1) + ")");
+        }
+        return false;
+    }
+
+    /** Logs, once, that exact heights reached a section (the first refined section with caps). */
+    public static void announce(IClientLevelWrapper level, int capCount) {
+        if (capCount > 0 && ANNOUNCED.compareAndSet(false, true)) {
+            Lsl.LOGGER.info("[LSL/DH] exact layer heights active ({}: {} layer caps in the first refined section)",
+                level.getDhIdentifier(), capCount);
+        }
+    }
+
     public static ColumnRenderSource refine(FullDataSourceV2 full, IClientLevelWrapper level, ColumnRenderSource source) {
         if (source == null || source.isEmpty() || ((DhEighths) source).lsl$eighths()) return source;
-        if (!supportedHeight(level.getMinHeight(), level.getMaxHeight())) {
-            if (WARNED_DIMENSIONS.add(level.getDhIdentifier())) {
-                Lsl.LOGGER.warn("[LSL/DH] {} is taller than {} blocks: exact layer heights unavailable there{}",
-                    level.getDhIdentifier(), DhExactFlags.colorBits ? MAX_FIELD_Y + 1 : (MAX_EIGHTH_Y >> 3) + 1,
-                    DhExactFlags.colorBits ? "" : " (dh_exact_layers_color_bits lifts this to " + (MAX_FIELD_Y + 1) + ")");
-            }
-            return source;
-        }
+        if (!heightSupported(level)) return source;
 
         Work work = new Work(full, level, source);
         int baseX = DhSectionPos.getMinCornerBlockX(full.getPos());
@@ -372,10 +384,7 @@ public final class DhLayerMesh {
         DhStats.SLOTS_AFTER.add(source.maxVerticalSliceCount);
         DhStats.SLOTS_MAX.accumulate(source.maxVerticalSliceCount);
         DhStats.CAPS.add(capCount);
-        if (capCount > 0 && ANNOUNCED.compareAndSet(false, true)) {
-            Lsl.LOGGER.info("[LSL/DH] exact layer heights active ({}: {} layer caps in the first refined section)",
-                level.getDhIdentifier(), capCount);
-        }
+        announce(level, capCount);
         return source;
     }
 

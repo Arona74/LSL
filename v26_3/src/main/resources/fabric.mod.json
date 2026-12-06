@@ -12,7 +12,7 @@
     "client": ["io.arona74.lsl.fabric.LslFabricClient"],
     "modmenu": ["io.arona74.lsl.client.config.ModMenuIntegration"]
   },
-  "mixins": ["lsl.dh.mixins.json"],
+  "mixins": ["lsl.dh.mixins.json", "lsl.dh34.mixins.json"],
   "depends": {
     "fabricloader": ">=0.15.0",
     "fabric-api": "*",

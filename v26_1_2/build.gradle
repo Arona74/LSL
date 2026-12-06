@@ -4,6 +4,7 @@ plugins {
 }
 
 apply from: rootProject.file('gradle/lsl-module.gradle')
+apply from: rootProject.file('gradle/dh34.gradle')
 
 // The Voxy hooks shared with the other Voxy modules (written against 26.x names; this module's seams are voxy/Platform and voxy/VoxyMc).
 sourceSets.main.java.srcDirs += rootProject.file('voxy/src/main/java')

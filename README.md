@@ -65,6 +65,12 @@ stands a block too high wherever a layer lies.
   rewritten to keep the eighths. With `dh_layer_sides`, the top of the block under each layer
   takes the layer's colour, so a slope's small steps show a block's worth of layer on their sides
   (as full-block layers did) instead of a sliver over dirt, which made distant slopes brown.
+- **Exact heights on DH 3.4.0** (every module: 1.20.1, 1.21.1, 1.21.11, 26.x, NeoForge 1.21.1; colour bits always on): DH 3.4 draws blocks that
+  aren't full cubes with their own model, at block detail and without a shader pack. Layers it
+  draws that way keep DH's model; every other layer gets LSL's cap (lower detail, shader packs,
+  block models off, LODs saved before 3.4). Without a shader pack the eighths ride in DH's own
+  sub-block vertex offsets, so DH's shaders are left alone; with one, Iris's DH shader is patched
+  as on 3.3.
 - **Rounding** (`dh_layer_rounding`, any recent DH, public API only): a layer of
   `dh_layer_rounding_threshold` eighths or more shows as its full block, a thinner one as nothing
   (water when waterlogged).
@@ -318,6 +324,9 @@ goes in `assets/lsl/textures/gui/config/<key>.png` (none ship yet).
 1. Copy `voxy-0.2.18-beta-26.1.2.jar` (from your instance's `mods/`) into `libs/`. Voxy's licence
    forbids redistribution, so `libs/voxy-*.jar` is git-ignored and the jar is compile-only.
    `libs/distanthorizons-3.3.3-compile.jar` (DH api + core classes, LGPL) is committed, as it was in gen.
+   Every module also compiles `dh34/` (DH 3.4 exact heights; `gradle/dh34.gradle`, inline for NeoForge) against
+   `libs/distanthorizons-3.4.0-compile.jar`: the `com/seibel/distanthorizons/{api,coreapi,core}`
+   classes of the DH 3.4.0 jar.
    For NeoForge, `libs/voxy-0.2.16-beta-roxy-1.21.1.jar` is the Voxy 0.2.16 jar run through Roxy's own
    patcher: see `scripts/RoxyPatch.java`. Regenerate it whenever Roxy or Voxy changes.
    The 26.1.2 module also needs `sodium-fabric-0.9.1+mc26.1.2.jar` (from the same `mods/`) in `libs/`
