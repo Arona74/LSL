@@ -3,12 +3,17 @@ package io.arona74.lsl.fabric;
 import io.arona74.lsl.LslConfig;
 import io.arona74.lsl.dh.DhExactFlags;
 import net.fabricmc.loader.api.FabricLoader;
+import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 import org.spongepowered.asm.service.MixinService;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 
@@ -38,9 +43,14 @@ public final class DhMixinPlugin implements IMixinConfigPlugin {
         String version = dhVersion();
         boolean versionMatches = version != null
             && (dh34Config ? DhExactFlags.supportedDh34Version(version) : DhExactFlags.supportedDhVersion(version));
-        enabled = FabricLoader.getInstance().isModLoaded("distanthorizons") && !GenDh.present()
-            && LslConfig.dhExactLayers && versionMatches;
+        boolean dhLoaded = FabricLoader.getInstance().isModLoaded("distanthorizons");
+        enabled = dhLoaded && !GenDh.present() && LslConfig.dhExactLayers && versionMatches;
+        if (!dh34Config && dhLoaded && LslConfig.dhExactLayers && version != null
+                && !DhExactFlags.supportedDhVersion(version) && !DhExactFlags.supportedDh34Version(version)) {
+            LOGGER.info("[LSL/DH] Distant Horizons {} has no exact layer height support in LSL: layers are rounded", version);
+        }
         if (!enabled) return;
+        LOGGER.info("[LSL/DH] exact layer height mixins for Distant Horizons {}", version);
         DhExactFlags.active = true;
         DhExactFlags.dh34 = dh34Config;
         // 3.4's block models read render data heights outside the mesh call sites LSL decodes, so
@@ -61,8 +71,20 @@ public final class DhMixinPlugin implements IMixinConfigPlugin {
         }
     }
 
-    /** DH's coreapi.ModInfo.VERSION, read from the class bytes, or null. */
+    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("lsl");
+    private static final String MOD_INFO = "com/seibel/distanthorizons/coreapi/ModInfo.class";
+
+    /**
+     * DH's coreapi.ModInfo.VERSION, read from the class bytes, or null. Taken from DH's own mod
+     * jar first: DH's developer API jar (DistantHorizonsApi-*.jar, not meant to be installed)
+     * carries its own ModInfo with a different version, and the classpath may find that one.
+     */
     private static String dhVersion() {
+        String own = FabricLoader.getInstance().getModContainer("distanthorizons")
+            .flatMap(container -> container.findPath(MOD_INFO))
+            .map(DhMixinPlugin::readVersion)
+            .orElse(null);
+        if (own != null) return own;
         try {
             ClassNode info = MixinService.getService().getBytecodeProvider()
                 .getClassNode("com.seibel.distanthorizons.coreapi.ModInfo");
@@ -73,6 +95,19 @@ public final class DhMixinPlugin implements IMixinConfigPlugin {
             }
         } catch (Exception ignored) {
             // No DH, or a layout we do not know: leave DH alone.
+        }
+        return null;
+    }
+
+    static String readVersion(Path classFile) {
+        try (InputStream in = Files.newInputStream(classFile)) {
+            ClassNode info = new ClassNode();
+            new ClassReader(in).accept(info, ClassReader.SKIP_CODE);
+            for (FieldNode field : info.fields) {
+                if (field.name.equals("VERSION") && field.value instanceof String version) return version;
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // Unreadable: fall back to the classpath lookup.
         }
         return null;
     }
