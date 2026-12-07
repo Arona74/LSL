@@ -73,6 +73,14 @@ public final class VoxyGate {
     public static boolean groundPlants() {
         // Plant grounding comes with the generator: the standalone AronaLayers-gen, or AronaLayers
         // from 1.0.0-alpha.2 (which has its LayersApi; the blocks-only AronaLayers before it had not).
-        return LslConfig.groundPlants(Platform.isLoaded("aronalayersgen") || io.arona74.lsl.LayerInfo.fromGen());
+        // Not LayerInfo.fromGen(): this runs from the mixin plugin, and LayerInfo's lookup loads
+        // Block and BlockState, too early for other mods' mixins on them (Forgified Fabric API's on
+        // IBlockStateExtension crashed the game). Looking for the class file loads nothing.
+        return LslConfig.groundPlants(Platform.isLoaded("aronalayersgen") || hasClassFile("io/arona74/aronalayers/api/LayersApi.class"));
+    }
+
+    private static boolean hasClassFile(String path) {
+        ClassLoader loader = VoxyGate.class.getClassLoader();
+        return loader != null && loader.getResource(path) != null;
     }
 }
